@@ -1,0 +1,5 @@
+Ana: We will use “Postgres” in the project.
+Bia: I'll write the migration by Friday.
+Caio: someone needs to review the contract.
+Ana: Who approves the budget?
+Bia: not sure, I'll check later.
