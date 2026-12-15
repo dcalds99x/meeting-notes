@@ -1,21 +1,61 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { Meeting, MeetingList } from "../shared/types";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { MEETING_ID, type Meeting, type MeetingList as List } from "../shared/types";
 import { api, errorMessage } from "./api";
+import { MeetingList } from "./MeetingList";
 import { MeetingView } from "./MeetingView";
 import { NewMeeting } from "./NewMeeting";
 
-const formatDate = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+/** The screen is in the address, so reload, back and forward work: #/, #/new or #/<meeting id>. */
+type Route = { screen: "list" | "new" } | { screen: "meeting"; id: string };
+
+function readRoute(): Route {
+  const path = location.hash.replace(/^#\/?/, "");
+  if (path === "") return { screen: "list" };
+  return path === "new" ? { screen: "new" } : { screen: "meeting", id: path };
+}
 
 export function App() {
-  const [list, setList] = useState<MeetingList>({ meetings: [], unreadable: [] });
+  const [route, setRoute] = useState(readRoute);
+  const [list, setList] = useState<List | null>(null);
   const [meeting, setMeeting] = useState<Meeting | null>(null);
-  const [analyzedId, setAnalyzedId] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  // Counts navigations, so a slow answer never replaces what the user opened later.
-  const navigation = useRef(0);
-  // Set as soon as the user asks for a view, before the meeting loads.
-  const view = useRef<"form" | "meeting">("form");
+  const [notice, setNotice] = useState<ReactNode>(null);
+  /** True while the transcript covers the whole screen. */
+  const [covered, setCovered] = useState(false);
+  /** True while an item form has changes that were not saved. */
+  const dirty = useRef(false);
+  const hash = useRef(location.hash);
+  /** True after the first navigation: a page that has just loaded keeps the browser's own focus. */
+  const navigated = useRef(false);
+
+  const confirmLeave = useCallback(() => !dirty.current || window.confirm("Discard your unsaved changes?"), []);
+
+  useEffect(() => {
+    function onHashChange() {
+      if (location.hash === hash.current) return;
+      if (!confirmLeave()) {
+        history.pushState(null, "", hash.current || "#/");
+        return;
+      }
+      hash.current = location.hash;
+      navigated.current = true;
+      const next = readRoute();
+      setRoute(next);
+      setMeeting((current) => (next.screen === "meeting" && current?.id === next.id ? current : null));
+      setError("");
+      setNotice(null);
+      document.documentElement.scrollTop = 0;
+    }
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      if (dirty.current) event.preventDefault();
+    }
+    window.addEventListener("hashchange", onHashChange);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("hashchange", onHashChange);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [confirmLeave]);
 
   const refreshList = useCallback(async () => {
     try {
@@ -25,97 +65,93 @@ export function App() {
     }
   }, []);
 
-  useEffect(() => void refreshList(), [refreshList]);
+  useEffect(() => {
+    if (route.screen === "list") void refreshList();
+  }, [route, refreshList]);
 
-  function openNew() {
-    navigation.current++;
-    view.current = "form";
-    setError("");
-    setNotice("");
-    setMeeting(null);
-  }
+  const missingId = route.screen === "meeting" && meeting?.id !== route.id ? route.id : null;
+  useEffect(() => {
+    if (missingId === null) return;
+    let current = true;
+    // Anything else in the address, such as "../meetings", could reach another part of the API.
+    const loading = MEETING_ID.test(missingId) ? api.get(missingId) : Promise.reject(new Error("Meeting not found."));
+    loading.then(
+      (loaded) => {
+        if (current) setMeeting(loaded);
+      },
+      (cause: unknown) => {
+        if (!current) return;
+        // Replaced, not added, so "back" does not return to an address that fails.
+        history.replaceState(null, "", "#/");
+        hash.current = location.hash;
+        navigated.current = true;
+        setRoute({ screen: "list" });
+        setError(errorMessage(cause));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [missingId]);
 
-  async function open(id: string) {
-    const current = ++navigation.current;
-    const previousView = view.current;
-    view.current = "meeting";
-    setError("");
-    setNotice("");
-    setAnalyzedId("");
-    try {
-      const loaded = await api.get(id);
-      if (current === navigation.current) setMeeting(loaded);
-    } catch (cause) {
-      if (current !== navigation.current) return;
-      view.current = previousView;
-      setError(errorMessage(cause));
-    }
-  }
+  useEffect(() => {
+    const name = route.screen === "new" ? "New meeting" : meeting?.title;
+    document.title = name ? `${name} · Meeting Notes` : "Meeting Notes";
+  }, [route, meeting]);
 
   async function analyze(title: string, transcript: string) {
-    const created = await api.analyze(title, transcript);
-    if (view.current === "form") {
-      view.current = "meeting";
-      setAnalyzedId(created.id);
-      setMeeting(created);
-    } else {
-      setNotice(`Analysis finished. “${created.title}” is in Saved meetings.`);
+    let created: Meeting;
+    try {
+      created = await api.analyze(title, transcript);
+    } catch (cause) {
+      // The form shows the reason, but the user may be on another screen.
+      if (readRoute().screen !== "new") {
+        setNotice(
+          <>
+            The analysis failed. <a href="#/new">See what happened</a>
+          </>,
+        );
+      }
+      throw cause;
     }
+    if (readRoute().screen === "new") {
+      setMeeting(created);
+      location.hash = `#/${created.id}`;
+      return;
+    }
+    setNotice(
+      <>
+        Analysis finished: <a href={`#/${created.id}`}>{created.title}</a>
+      </>,
+    );
     void refreshList();
   }
 
   return (
-    <div className="layout">
-      <aside>
-        <h1>Meeting Notes</h1>
-        <button type="button" className="primary" onClick={openNew}>
-          New meeting
-        </button>
-        <nav aria-label="Saved meetings">
-          <h2>Saved meetings</h2>
-          {list.meetings.length === 0 && <p className="muted">No saved meetings.</p>}
-          <ul>
-            {list.meetings.map(({ id, title, createdAt }) => (
-              <li key={id}>
-                <button
-                  type="button"
-                  className="meeting-link"
-                  aria-current={meeting?.id === id ? "page" : undefined}
-                  onClick={() => void open(id)}
-                >
-                  <span>{title}</span>
-                  <small>{formatDate(createdAt)}</small>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {list.unreadable.length > 0 && (
-            <div className="notice warning">
-              <p>Files that could not be read:</p>
-              <ul>
-                {list.unreadable.map((name) => (
-                  <li key={name}>{name}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </nav>
-      </aside>
-      <main>
+    <>
+      <div className="messages" inert={covered}>
         {error && (
-          <p role="alert" className="notice error">
+          <p role="alert" className="error-text">
             {error}
           </p>
         )}
-        <p role="status" className={notice && "notice"}>
-          {notice}
-        </p>
-        {/* Stays mounted, so the pasted text survives a visit to another meeting. */}
-        <div hidden={meeting !== null}>
-          <NewMeeting onAnalyze={analyze} />
-        </div>
-        {meeting && <MeetingView key={meeting.id} initial={meeting} focusTitle={meeting.id === analyzedId} />}
-      </main>
-    </div>
+        <p role="status">{notice}</p>
+      </div>
+      {route.screen === "list" && <MeetingList list={list} focusTitle={navigated.current} />}
+      {/* Stays mounted, so the pasted text survives a visit to another screen. */}
+      <div hidden={route.screen !== "new"}>
+        <NewMeeting active={route.screen === "new"} onAnalyze={analyze} />
+      </div>
+      {meeting && route.screen === "meeting" && (
+        <MeetingView
+          key={meeting.id}
+          initial={meeting}
+          focusTitle={navigated.current}
+          dirty={dirty}
+          confirmLeave={confirmLeave}
+          onCover={setCovered}
+        />
+      )}
+    </>
   );
 }

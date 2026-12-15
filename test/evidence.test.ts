@@ -76,6 +76,22 @@ describe("TU-01 cut excerpt", () => {
   ])("accepts %s", (_name, text, quote) => expect(quoteExists(text, quote)).toBe(true));
 });
 
+describe("TU-01 position", () => {
+  const passage = (text: string, quote: string) => {
+    const range = evidence.findRange(evidence.toSearchable(text), quote);
+    return range && [range.start, text.slice(range.start, range.end)];
+  };
+
+  it("skips a cut match and points to the first whole one", () => {
+    expect(passage("Due 15 January. No, 5 January. Yes, 5 January.", "5 january")).toEqual([20, "5 January"]);
+  });
+
+  it("is null when the excerpt is missing or always cut", () => {
+    expect(passage("Due 15 January.", "5 January")).toBeNull();
+    expect(passage("Due 15 January.", "Friday")).toBeNull();
+  });
+});
+
 describe("TU-02 owner and deadline", () => {
   it("accepts values backed by their own excerpt", () => {
     expect(checkOwner(transcript, { value: "Bia", quote: "bia: I write the café menu" })).toEqual({

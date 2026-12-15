@@ -2,12 +2,10 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Meeting, MeetingList } from "../shared/types";
+import { MEETING_ID, type Meeting, type MeetingList } from "../shared/types";
 import { AppError } from "./errors";
 import { withLock } from "./lock";
 import { isMeeting } from "./schemas";
-
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** One JSON file per meeting. */
 export class MeetingStore {
@@ -88,7 +86,7 @@ export class MeetingStore {
   }
 
   private file(id: string): string {
-    if (!UUID.test(id)) throw new AppError("meeting_not_found");
+    if (!MEETING_ID.test(id)) throw new AppError("meeting_not_found");
     return path.join(this.dir, `${id}.json`);
   }
 }

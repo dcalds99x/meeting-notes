@@ -67,7 +67,7 @@ function splitsWord(text: string, index: number): boolean {
   return INSIDE_WORD.test(text);
 }
 
-type Range = { start: number; end: number };
+export type Range = { start: number; end: number };
 
 /**
  * Where `needle` appears in `source` without cutting a word or number at either end, as positions in
@@ -96,9 +96,14 @@ function* findWhole({ original, text, starts, ends }: Searchable, needle: string
   }
 }
 
+/** Where the quote first appears whole in the transcript, or null if it is not there. */
+export function findRange(transcript: Searchable, quote: string): Range | null {
+  return findWhole(transcript, toSearchable(quote).text).next().value ?? null;
+}
+
 /** The passage exactly as it is in the transcript, or null if the quote is not there. */
 export function findQuote(transcript: Searchable, quote: string): string | null {
-  const { value: range } = findWhole(transcript, toSearchable(quote).text).next();
+  const range = findRange(transcript, quote);
   return range ? transcript.original.slice(range.start, range.end) : null;
 }
 
