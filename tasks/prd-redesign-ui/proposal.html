@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Interface proposal</title>
+<style>
+.app{
+  --bg:light-dark(#fff,#1b1b1d);--open:light-dark(#f5f5f7,#262629);--ink:light-dark(#1d1d1f,#f2f2f4);
+  --muted:light-dark(#66666b,#a2a2a8);--line:light-dark(#e6e6e9,#343438);--control:light-dark(#8a8a90,#77777e);
+  --accent:light-dark(#0b5fd3,#6aa9ff);--on-accent:light-dark(#fff,#071a33);--warn:light-dark(#a04400,#ffb072);
+  font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg);
+  border:1px solid var(--line);border-radius:8px;overflow:hidden;height:700px;display:flex}
+.app *{box-sizing:border-box}
+.app :is(h1,h2,h3,p,ul,blockquote){margin:0;padding:0;font-size:inherit;font-weight:inherit}
+.app ul{list-style:none}
+.app :is(button,input,textarea,select){font:inherit;color:inherit}
+.app button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
+.app :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.view{flex:1;min-width:0;overflow:auto;scrollbar-gutter:stable;padding:0 32px}
+.col{max-width:660px;margin:0 auto;padding:28px 0 72px}
+.app .quiet{color:var(--muted);padding:6px 0}.app .quiet:hover{color:var(--ink)}
+.app .btn{border-radius:6px;padding:7px 14px;background:light-dark(#ececef,#38383c);font-weight:500;white-space:nowrap}
+.app .btn:hover{background:light-dark(#e0e0e4,#444449)}
+.app .btn.go{background:var(--accent);color:var(--on-accent);font-weight:600}
+.app .btn:disabled{opacity:.45;cursor:default}
+.head{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-top:20px}
+.app h1{font:600 28px/1.2 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.015em;text-wrap:balance}
+.sub{color:var(--muted);margin-top:6px!important}
+section{margin-top:36px}
+.app h2{font-weight:600;color:var(--muted);padding-bottom:6px!important}
+.row{display:grid!important;grid-template-columns:18px minmax(0,1fr) auto;gap:0 8px;width:100%;padding:10px 0!important;align-items:baseline;font-size:16px!important}
+.list>li+li{border-top:1px solid var(--line)}
+.row:hover .t{color:var(--accent)}
+.row .meta{color:var(--muted);font-size:14px}
+.row .warn,.warn{color:var(--warn)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);align-self:center}
+.tick{color:var(--muted);font-size:14px}
+.off .t{color:var(--muted);text-decoration:line-through}
+.seen .t{color:var(--muted)}
+.list>li.cur{background:var(--open);border-radius:8px;margin:6px -20px;padding:20px 20px 18px 46px;border:0}
+.list>li.cur+li{border:0}
+.app .cur h3{font-size:19px;font-weight:600;line-height:1.35;letter-spacing:-.005em}
+.cur .d{margin-top:4px}
+.cur .who{margin-top:10px;color:var(--muted)} .cur .who b{color:var(--ink);font-weight:500}
+.cur blockquote{margin-top:16px;color:var(--muted)}
+.cur blockquote button{color:var(--ink);font-size:14px;display:block;margin-top:4px;color:var(--accent)}
+.act{display:flex;align-items:center;gap:8px;margin-top:18px}
+.act .quiet{margin-left:auto}.cur .act .btn:not(.go){background:var(--bg);box-shadow:inset 0 0 0 1px var(--control)}
+.app .add{margin-top:28px}
+.fields{display:grid;gap:12px}
+.app label{display:grid;gap:4px;font-size:14px;color:var(--muted)}
+.app :is(input,textarea,select){width:100%;background:var(--bg);border:1px solid var(--control);border-radius:6px;padding:8px 10px;font-size:15px;color:var(--ink);resize:vertical}
+.new{display:flex;flex-direction:column;height:100%;padding-bottom:28px;gap:18px}
+.new .grow{flex:1;grid-template-rows:auto 1fr}.new textarea{resize:none;line-height:1.6}
+.end{display:flex;align-items:center;justify-content:space-between;gap:16px 24px;flex-wrap:wrap}.end p{color:var(--muted);font-size:14px;flex:1;min-width:220px}
+.side{width:360px;border-left:1px solid var(--line);display:flex;flex-direction:column}
+.side header{display:flex;justify-content:space-between;align-items:center;padding:22px 24px 10px;font-weight:600}.side header button{font-weight:400}
+.side div{overflow:auto;padding:0 24px 28px;line-height:1.7;white-space:pre-wrap;color:var(--muted)}
+.side mark{background:none;color:var(--ink);font-weight:600}
+.app [hidden]{display:none!important}
+@media(max-width:860px){.app{position:relative}.side{position:absolute;inset:0;width:auto;background:var(--bg)}}
+@media(max-width:560px){.view{padding:0 20px}.head{flex-direction:column;gap:14px}.app h1{font-size:24px}.list>li.cur{margin-inline:-12px;padding:16px 12px 14px 38px}.row .meta{grid-column:2}}
+</style>
+</head>
+<body>
+<div class="app"><div class="view" id="v"></div><aside class="side" id="side" aria-label="Transcript" hidden><header>Transcript<button class="quiet" id="x">Close</button></header><div id="txt"></div></aside></div>
+<script>
+const T=`Marina: let's start with the checkout. Do we open it to everyone at once?
+
+Rafael: I wouldn't. If payments fail we only find out the next day.
+
+Marina: fine, so we release to ten percent in the first week and watch the errors.
+
+Rafael: bank slips stay, we can't drop them now. A lot of orders still come through them.
+
+Marina: and if we need to go back?
+
+Bia: I'll write the rollback plan by Thursday.
+
+Caio: someone needs to update the help page, it still shows the old refund time.
+
+Rafael: another test environment, let's look at that later.
+
+Marina: who approves the budget for the second half?
+
+Rafael: good question, I don't know.`;
+const G=["Decisions","Tasks","Open questions"];
+const I=[
+{g:0,t:"Release the new checkout to 10% of customers",d:"Open it gradually in the first week and watch the error rate.",q:"we release to ten percent in the first week and watch the errors"},
+{g:0,t:"Keep bank slips as a payment method",d:"They still bring in a good share of the orders.",q:"bank slips stay, we can't drop them now"},
+{g:0,t:"Change the fraud prevention vendor",d:"The current proposal got expensive.",q:"let's change the fraud vendor",u:1},
+{g:1,t:"Write the checkout rollback plan",d:"How to return to the old version and who to tell.",q:"Bia: I'll write the rollback plan by Thursday",o:"Bia",p:"by Thursday"},
+{g:1,t:"Update the help page about refunds",d:"The text still shows the old refund time.",q:"someone needs to update the help page, it still shows the old refund time"},
+{g:1,t:"Look at a second test environment",d:"",q:"another test environment, let's look at that later"},
+{g:2,t:"Who approves the budget for the second half?",d:"Nobody in the meeting knew.",q:"who approves the budget for the second half?"}];
+let cur=0,edit=false,page="meeting";const $=i=>document.getElementById(i);
+const row=(x,i)=>`<button class="row ${x.s=="off"?"off":x.s?"seen":""}" data-a="open" data-i="${i}">${x.s=="ok"?'<span class="tick" role="img" aria-label="Approved">✓</span>':x.s?'<span class="tick" role="img" aria-label="Discarded">–</span>':'<span class="dot" role="img" aria-label="To review"></span>'}<span class="t">${x.t}</span><span class="meta">${x.u&&x.s!="off"?'<span class="warn">Unconfirmed</span>':[x.o,x.p].filter(Boolean).join(", ")}</span></button>`;
+const form=(x,i)=>`<li class="cur"><div class="fields">${x.t===""?`<label>Type<select id="eg">${["Decision","Task","Question"].map((n,k)=>`<option value="${k}" ${x.g==k?"selected":""}>${n}</option>`).join("")}</select></label>`:""}<label>Title<input id="et" value="${x.t}"></label><label>Description<textarea id="ed" rows="2">${x.d||""}</textarea></label>${x.g==1?`<label>Owner<input id="eo" value="${x.o||""}"></label><label>Deadline<input id="ep" value="${x.p||""}"></label>`:""}</div><div class="act"><button class="btn go" data-a="save">Save</button><button class="btn" data-a="cancel">Cancel</button></div></li>`;
+const full=(x,i)=>edit?form(x,i):`<li class="cur"><h3 tabindex="-1">${x.t}</h3>${x.d?`<p class="d">${x.d}</p>`:""}${x.g==1?`<p class="who">Owner: <b>${x.o||"not provided"}</b><br>Deadline: <b>${x.p||"not provided"}</b></p>`:""}${x.q?`<blockquote>${x.u?`<p class="warn">Unconfirmed. This excerpt is not in the transcript as written here:</p>`:""}“${x.q}”${x.u?"":`<button data-a="see">Show in transcript</button>`}</blockquote>`:""}<div class="act">${x.s?`<button class="btn" data-a="undo">${x.s=="ok"?"Undo approval":"Restore"}</button>`:`<button class="btn go" data-a="ok">Approve</button><button class="btn" data-a="off">Discard</button>`}<button class="quiet" data-a="edit">Edit</button></div></li>`;
+function draw(){const p=I.filter(x=>!x.s).length,n=I.filter(x=>x.s=="ok").length;
+$("v").innerHTML=page=="home"?`<div class="col"><div class="head" style="margin-top:8px"><h1>Meetings</h1><button class="btn go" data-a="new">New meeting</button></div><section><ul class="list">${[["Checkout planning","Today, 10:30 AM"],["November retrospective","Dec 10, 2026"],["Catch-up with the support team","Dec 3, 2026"]].map(m=>`<li><button class="row" style="grid-template-columns:minmax(0,1fr) auto;padding:14px 0!important" data-a="meeting"><span class="t">${m[0]}</span><span class="meta" style="grid-column:auto">${m[1]}</span></button></li>`).join("")}</ul></section></div>`
+:page=="new"?`<div class="col new"><button class="quiet" style="align-self:start" data-a="home">‹ Meetings</button><h1>New meeting</h1><label>Title (optional)<input></label><label class="grow">Transcript<textarea id="tr"></textarea></label><div class="end"><p>When you analyze, the text is sent to OpenAI through Codex CLI.</p><button class="btn go" id="an" disabled>Analyze</button></div></div>`
+:`<div class="col"><button class="quiet" data-a="home">‹ Meetings</button><div class="head"><div><h1>Checkout planning</h1><p class="sub" role="status">${p?`${p} ${p>1?"items":"item"} to review`:"All reviewed"}</p></div><div class="act" style="margin:0"><button class="quiet" style="margin:0 10px 0 0" data-a="all">Transcript</button><button class="btn ${p?"":"go"}" data-a="copy" ${n?"":"disabled"}>Copy approved${n?` (${n})`:""}</button></div></div>${G.map((g,k)=>`<section><h2>${g}</h2><ul class="list">${I.map((x,i)=>x.g!=k||x.t===""?"":i==cur?full(x,i):`<li>${row(x,i)}</li>`).join("")}</ul></section>`).join("")}${I[cur]?.t===""?`<ul class="list" style="margin-top:36px">${form(I[cur])}</ul>`:`<button class="quiet add" data-a="add">Add item</button>`}</div>`;
+if($("eg"))$("eg").onchange=e=>{I[cur].g=+e.target.value;draw();$("eg").focus()};if($("tr"))$("tr").oninput=e=>$("an").disabled=!e.target.value.trim()}
+const show=q=>{$("txt").innerHTML=q?T.replace(q,"<mark>$&</mark>"):T;$("side").hidden=false;const m=$("txt").querySelector("mark");$("txt").scrollTop=m?m.offsetTop-$("txt").offsetTop-160:0};
+$("v").onclick=e=>{const b=e.target.closest("[data-a]");if(!b)return;const a=b.dataset.a,x=I[cur],top=$("v").scrollTop;
+if(["home","new","meeting"].includes(a)){page=a;$("side").hidden=true;draw();$("v").scrollTop=0;return}
+if(a=="see")return show(x.q);if(a=="all")return show();
+if(a=="copy"){b.textContent="Copied";return}
+if(a=="open"){if(x&&x.t=="")I.splice(cur,1);cur=+b.dataset.i;edit=false}
+if(a=="edit")edit=true;
+if(a=="cancel"){edit=false;if(x.t=="")I.splice(cur,1),cur=-1}
+if(a=="save"){if(!$("et").value.trim())return $("et").focus();x.t=$("et").value;x.d=$("ed").value;if(x.g==1){x.o=$("eo").value;x.p=$("ep").value}edit=false}
+if(a=="add"){I.push({g:0,t:"",d:""});cur=I.length-1;edit=true}
+if(a=="undo")x.s=undefined;
+if(a=="ok"||a=="off"){x.s=a;const P=G.flatMap((_,k)=>I.map((y,i)=>i).filter(i=>I[i].g==k)),at=P.indexOf(cur);cur=[...P.slice(at+1),...P.slice(0,at)].find(i=>!I[i].s)??-1;if(!$("side").hidden)cur>=0&&!I[cur].u?show(I[cur].q):show()}
+draw();$("v").scrollTop=top;const c=$("v").querySelector(".cur");if(c){const r=c.getBoundingClientRect(),v=$("v").getBoundingClientRect();if(r.bottom>v.bottom-20)$("v").scrollTop+=r.bottom-v.bottom+60;if(r.top<v.top)$("v").scrollTop+=r.top-v.top-60;(edit?$("eg")||$("et"):c.querySelector("h3")).focus({preventScroll:true})}else if(a=="ok"||a=="off")$("v").scrollTop=0};
+$("x").onclick=()=>$("side").hidden=true;draw();
+</script>
+<style>.cur h3:focus{outline:0}</style>
+</body>
+</html>

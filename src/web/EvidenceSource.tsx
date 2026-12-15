@@ -4,7 +4,7 @@ import type { Evidence } from "../shared/types";
 export function EvidenceSource({ evidence }: { evidence: Evidence | null }) {
   return (
     <>
-      {evidence?.source === "manual" && <span className="badge">entered manually</span>}
+      {evidence?.source === "manual" && <span className="muted">entered manually</span>}
       {evidence?.quote && <q>{evidence.quote}</q>}
     </>
   );

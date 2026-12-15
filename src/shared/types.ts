@@ -27,6 +27,9 @@ export type Item = {
   deadline: Evidence | null;
 };
 
+/** The only format of a meeting's id, which is also its file name and its address. */
+export const MEETING_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 export type Meeting = {
   version: 1;
   id: string;

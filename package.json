@@ -1,6 +1,7 @@
 {
   "name": "meeting-notes",
   "version": "0.1.0",
+  "description": "Turn a meeting transcript into reviewed tickets, with every excerpt checked against the text.",
   "private": true,
   "type": "module",
   "engines": {

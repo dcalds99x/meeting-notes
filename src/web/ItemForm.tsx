@@ -1,8 +1,9 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent, type RefObject } from "react";
 import { TYPE_LABELS } from "../shared/ticket";
 import { ITEM_TYPES, type Item, type ItemType } from "../shared/types";
 import { errorMessage } from "./api";
 import { EvidenceSource } from "./EvidenceSource";
+import { useRestoreFocus } from "./useRestoreFocus";
 
 export type ItemFields = { title: string; description: string; owner: string; deadline: string };
 
@@ -10,12 +11,14 @@ type Props = {
   /** When present, edits this item. Its type cannot change. */
   item?: Item;
   submitLabel: string;
+  /** Kept true while the form has changes that were not saved. */
+  dirty: RefObject<boolean>;
   /** `changes` has only the fields that differ from when the form opened. */
   onSubmit: (type: ItemType, fields: ItemFields, changes: Partial<ItemFields>) => Promise<void>;
   onCancel: () => void;
 };
 
-export function ItemForm({ item, submitLabel, onSubmit, onCancel }: Props) {
+export function ItemForm({ item, submitLabel, dirty, onSubmit, onCancel }: Props) {
   const [type, setType] = useState<ItemType>(item?.type ?? "decision");
   const [initial] = useState<ItemFields>({
     title: item?.title ?? "",
@@ -27,6 +30,18 @@ export function ItemForm({ item, submitLabel, onSubmit, onCancel }: Props) {
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const rememberFocus = useRestoreFocus(busy);
+
+  const names = Object.keys(fields) as (keyof ItemFields)[];
+  const changed = names.filter((name) => fields[name].trim() !== initial[name].trim());
+  const hasChanges = changed.length > 0;
+
+  useEffect(() => {
+    dirty.current = hasChanges;
+    return () => {
+      dirty.current = false;
+    };
+  }, [dirty, hasChanges]);
 
   const bind = (name: keyof ItemFields) => ({
     value: fields[name],
@@ -39,11 +54,10 @@ export function ItemForm({ item, submitLabel, onSubmit, onCancel }: Props) {
       setError("The item title cannot be empty.");
       return;
     }
+    rememberFocus();
     setBusy(true);
     setError("");
     try {
-      const names = Object.keys(fields) as (keyof ItemFields)[];
-      const changed = names.filter((name) => fields[name].trim() !== initial[name].trim());
       const changes = Object.fromEntries(changed.map((name) => [name, fields[name]]));
       await onSubmit(type, fields, changes); // on success the parent removes this form
     } catch (cause) {
@@ -103,10 +117,10 @@ export function ItemForm({ item, submitLabel, onSubmit, onCancel }: Props) {
           </p>
         )}
         <div className="actions">
-          <button type="submit" className="primary">
+          <button type="submit" className="button primary">
             {submitLabel}
           </button>
-          <button type="button" onClick={onCancel}>
+          <button type="button" className="button" onClick={onCancel}>
             Cancel
           </button>
         </div>
