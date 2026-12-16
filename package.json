@@ -12,7 +12,8 @@
     "build": "vite build",
     "start": "tsx src/server/main.ts",
     "test": "vitest run",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "screenshots": "vite build && node scripts/screenshots.mjs"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",

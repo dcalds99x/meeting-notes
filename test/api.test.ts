@@ -8,6 +8,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp, HOST } from "../src/server/app";
 import { resolveCodex } from "../src/server/codex";
+import { withLock } from "../src/server/lock";
+import { MeetingStore } from "../src/server/store";
 import type { Item, ItemType, Meeting } from "../src/shared/types";
 
 const fakeCodex = path.resolve("test/fake-codex.mjs");
@@ -28,6 +30,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await app.close();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   await rm(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -362,4 +365,96 @@ describe("TI-05 manual items", () => {
     expect(await add({ type: "decision", title: "x", owner: "Ana" })).toBe("task_only_field");
     expect((await get(meeting.id)).items).toEqual([]);
   });
+});
+
+describe("TI-06 rename and delete", () => {
+  const rename = (id: string, payload: object) => app.inject({ method: "PATCH", url: `/api/meetings/${id}`, payload });
+  const remove = (id: string) => app.inject({ method: "DELETE", url: `/api/meetings/${id}` });
+
+  it("renames, refusing an empty title and other fields", async () => {
+    const meeting = await analyze();
+    const response = await rename(meeting.id, { title: "  Weekly sync  " });
+    expect(response.statusCode).toBe(200);
+    expect(response.json<Meeting>()).toEqual({ ...meeting, title: "Weekly sync" });
+    expect((await app.inject("/api/meetings")).json().meetings[0].title).toBe("Weekly sync");
+
+    expect((await rename(meeting.id, { title: " " })).json().code).toBe("meeting_title_empty");
+    for (const body of [{}, { title: 1 }, { title: "x", items: [] }, { transcript: "x" }]) {
+      expect((await rename(meeting.id, body)).json().code).toBe("invalid_request");
+    }
+    expect((await rename(randomUUID(), { title: "x" })).statusCode).toBe(404);
+    expect((await get(meeting.id)).title).toBe("Weekly sync");
+  });
+
+  it("deletes the file", async () => {
+    const kept = await analyze("[[fake:empty]] kept");
+    const meeting = await analyze();
+    const response = await remove(meeting.id);
+    expect(response.statusCode).toBe(204);
+    expect(response.body).toBe("");
+    expect(await savedFiles()).toEqual([`${kept.id}.json`]);
+    expect((await app.inject(`/api/meetings/${meeting.id}`)).statusCode).toBe(404);
+    expect((await remove(meeting.id)).json().code).toBe("meeting_not_found");
+  });
+
+  it("refuses invalid ids and leaves damaged files as they are", async () => {
+    await writeFile(path.join(root, "secret.json"), "{}");
+    for (const id of ["abc", "..%2Fsecret", randomUUID()]) expect((await remove(id)).statusCode).toBe(404);
+    expect(existsSync(path.join(root, "secret.json"))).toBe(true);
+
+    const damaged = randomUUID();
+    await mkdir(dataDir, { recursive: true });
+    await writeFile(path.join(dataDir, `${damaged}.json`), "{ broken");
+    expect((await remove(damaged)).statusCode).toBe(422);
+    expect(await readFile(path.join(dataDir, `${damaged}.json`), "utf8")).toBe("{ broken");
+  });
+
+  it("never brings a deleted meeting back with a change sent at the same time", async () => {
+    const meeting = await analyze();
+    const item = meeting.items[0]!;
+    const responses = await Promise.all([
+      patch(meeting, item, { status: "approved" }),
+      remove(meeting.id),
+      patch(meeting, item, { title: "Late" }),
+      rename(meeting.id, { title: "Late" }),
+    ]);
+    // The requests may run in any order. Whatever ran after the delete must fail, not recreate the file.
+    expect(responses[1]!.statusCode).toBe(204);
+    for (const response of responses) expect([200, 204, 404]).toContain(response.statusCode);
+    expect(await savedFiles()).toEqual([]);
+  });
+
+  // The lock holds the delete back until the other changes are queued behind it. Other systems run without the lock.
+  it.skipIf(!["win32", "linux"].includes(process.platform))(
+    "fails the changes queued behind a delete with “Meeting not found.”",
+    async () => {
+      const meeting = await analyze();
+      const item = meeting.items[0]!;
+      const remove_ = vi.spyOn(MeetingStore.prototype, "remove");
+      const update = vi.spyOn(MeetingStore.prototype, "update");
+      let open!: () => void;
+      const gate = new Promise<void>((resolve) => (open = resolve));
+      let locked!: () => void;
+      const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+      const holding = withLock(dataDir, meeting.id, () => {
+        locked();
+        return gate;
+      });
+      await lockTaken;
+
+      const deleting = remove(meeting.id);
+      await vi.waitFor(() => expect(remove_).toHaveBeenCalledTimes(1));
+      const changes = [patch(meeting, item, { status: "approved" }), rename(meeting.id, { title: "Late" })];
+      await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+      open();
+      await holding;
+
+      expect((await deleting).statusCode).toBe(204);
+      for (const response of await Promise.all(changes)) {
+        expect(response.statusCode).toBe(404);
+        expect(response.json()).toEqual({ code: "meeting_not_found", message: "Meeting not found." });
+      }
+      expect(await savedFiles()).toEqual([]);
+    },
+  );
 });

@@ -20,6 +20,8 @@ export const api = {
   list: () => request<MeetingList>("GET", "/api/meetings"),
   get: (id: string) => request<Meeting>("GET", `/api/meetings/${id}`),
   analyze: (title: string, transcript: string) => request<Meeting>("POST", "/api/meetings", { title, transcript }),
+  rename: (id: string, title: string) => request<Meeting>("PATCH", `/api/meetings/${id}`, { title }),
+  remove: (id: string) => request<null>("DELETE", `/api/meetings/${id}`),
   addItem: (id: string, item: NewItem) => request<Meeting>("POST", `/api/meetings/${id}/items`, item),
   patchItem: (id: string, itemId: string, patch: ItemPatch) =>
     request<Meeting>("PATCH", `/api/meetings/${id}/items/${itemId}`, patch),

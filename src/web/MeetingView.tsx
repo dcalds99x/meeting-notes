@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { approvedTickets } from "../shared/ticket";
 import { ITEM_TYPES, type Item, type ItemPatch, type ItemStatus, type ItemType, type Meeting } from "../shared/types";
 import { api, errorMessage } from "./api";
 import { ItemCard } from "./ItemCard";
+import type { Unsaved } from "./unsaved";
 import { ItemForm, type ItemFields } from "./ItemForm";
 import { ItemRow } from "./ItemRow";
+import { RenameForm } from "./RenameForm";
 import { TranscriptPanel, type TranscriptTarget } from "./TranscriptPanel";
+import { useRestoreFocus } from "./useRestoreFocus";
 
 const GROUP_TITLES: Record<ItemType, string> = {
   decision: "Decisions",
@@ -43,17 +46,25 @@ type Props = {
   initial: Meeting;
   /** Moves focus to the title, for when the control the user was on left the screen. */
   focusTitle: boolean;
-  dirty: RefObject<boolean>;
+  dirty: Unsaved;
   /** Asks before dropping unsaved changes. False means the user wants to stay. */
   confirmLeave: () => boolean;
   /** Tells whether the transcript covers the whole screen, so nothing behind it can take focus. */
   onCover: (covered: boolean) => void;
+  /** Also called if the user opened another meeting meanwhile. */
+  onRenamed: (id: string, title: string) => void;
+  /** Called after the file is gone, also if the user left the meeting meanwhile. */
+  onDeleted: (id: string, title: string) => void;
 };
 
-export function MeetingView({ initial, focusTitle, dirty, confirmLeave, onCover }: Props) {
+export function MeetingView({ initial, focusTitle, dirty, confirmLeave, onCover, onRenamed, onDeleted }: Props) {
   const [items, setItems] = useState(initial.items);
   const [open, setOpen] = useState<Open>(() => inScreenOrder(initial.items).find(isPending)?.id ?? null);
   const [editing, setEditing] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  /** After a failed delete, focus goes back to Delete, which was disabled meanwhile. */
+  const rememberDeleteFocus = useRestoreFocus(deleting);
   const [target, setTarget] = useState<TranscriptTarget | null>(null);
   const [copyResult, setCopyResult] = useState<"none" | "copied" | "denied">("none");
   const [error, setError] = useState("");
@@ -105,8 +116,43 @@ export function MeetingView({ initial, focusTitle, dirty, confirmLeave, onCover 
   const approved = items.filter((item) => item.status === "approved").length;
   const finished = approved > 0 && !items.some(isPending);
   /** At most one button is highlighted, and an open form has its own. */
-  const highlightCopy = finished && !editing && open !== NEW_ITEM;
+  const highlightCopy = finished && !editing && !renaming && open !== NEW_ITEM;
   const markdown = approvedTickets(items);
+
+  function closeRename() {
+    setRenaming(false);
+    focusTitleNext.current = true;
+  }
+
+  async function rename(title: string) {
+    const saved = await api.rename(initial.id, title);
+    onRenamed(saved.id, saved.title);
+    closeRename();
+  }
+
+  async function remove() {
+    const question = `Delete “${initial.title}”?\n\nThe file is deleted for good. What was already sent to OpenAI is not.`;
+    if (!window.confirm(question)) return;
+    rememberDeleteFocus();
+    setDeleting(true);
+    setError("");
+    try {
+      await api.remove(initial.id);
+    } catch (cause) {
+      setError(`The meeting was not deleted. ${errorMessage(cause)}`);
+      setDeleting(false);
+      return;
+    }
+    onDeleted(initial.id, initial.title);
+  }
+
+  // The form leaves the screen, so keyboard users continue from the title.
+  const focusTitleNext = useRef(false);
+  useEffect(() => {
+    if (renaming || !focusTitleNext.current) return;
+    focusTitleNext.current = false;
+    title.current?.focus();
+  }, [renaming]);
 
   function updateItems(next: Item[]) {
     latestItems.current = next;
@@ -195,14 +241,28 @@ export function MeetingView({ initial, focusTitle, dirty, confirmLeave, onCover 
   return (
     <div className={target ? "with-transcript" : undefined}>
       <main className="page" inert={covered}>
-        <a className="back" href="#/">
-          Meetings
-        </a>
+        <div className="top">
+          <a className="back" href="#/">
+            Meetings
+          </a>
+          <div className="top-actions">
+            <button type="button" className="quiet" disabled={renaming || deleting} onClick={() => setRenaming(true)}>
+              Rename
+            </button>
+            <button type="button" className="quiet" disabled={deleting} onClick={() => void remove()}>
+              Delete
+            </button>
+          </div>
+        </div>
         <header className="head">
           <div>
-            <h1 ref={title} tabIndex={-1}>
-              {initial.title}
-            </h1>
+            {renaming ? (
+              <RenameForm title={initial.title} unsaved={dirty} onSave={rename} onCancel={closeRename} />
+            ) : (
+              <h1 ref={title} tabIndex={-1}>
+                {initial.title}
+              </h1>
+            )}
             <p role="status" className="muted">
               {reviewStatus(items)}
             </p>

@@ -8,8 +8,8 @@ import { NewMeeting } from "./NewMeeting";
 /** The screen is in the address, so reload, back and forward work: #/, #/new or #/<meeting id>. */
 type Route = { screen: "list" | "new" } | { screen: "meeting"; id: string };
 
-function readRoute(): Route {
-  const path = location.hash.replace(/^#\/?/, "");
+function readRoute(address = location.hash): Route {
+  const path = address.replace(/^#\/?/, "");
   if (path === "") return { screen: "list" };
   return path === "new" ? { screen: "new" } : { screen: "meeting", id: path };
 }
@@ -22,13 +22,15 @@ export function App() {
   const [notice, setNotice] = useState<ReactNode>(null);
   /** True while the transcript covers the whole screen. */
   const [covered, setCovered] = useState(false);
-  /** True while an item form has changes that were not saved. */
-  const dirty = useRef(false);
+  /** The open forms with changes that were not saved. */
+  const dirty = useRef(new Set<object>());
   const hash = useRef(location.hash);
   /** True after the first navigation: a page that has just loaded keeps the browser's own focus. */
   const navigated = useRef(false);
+  /** The titles of the meetings deleted in this session, by id, so their older history entries open the list. */
+  const deletedTitles = useRef(new Map<string, string>());
 
-  const confirmLeave = useCallback(() => !dirty.current || window.confirm("Discard your unsaved changes?"), []);
+  const confirmLeave = useCallback(() => dirty.current.size === 0 || window.confirm("Discard your unsaved changes?"), []);
 
   useEffect(() => {
     function onHashChange() {
@@ -37,17 +39,23 @@ export function App() {
         history.pushState(null, "", hash.current || "#/");
         return;
       }
-      hash.current = location.hash;
       navigated.current = true;
-      const next = readRoute();
+      let next = readRoute();
+      const deletedTitle = next.screen === "meeting" ? deletedTitles.current.get(next.id) : undefined;
+      if (deletedTitle !== undefined) {
+        // An older entry of a deleted meeting: replaced, so "back" does not return to it again.
+        history.replaceState(null, "", "#/");
+        next = { screen: "list" };
+      }
+      hash.current = location.hash;
       setRoute(next);
       setMeeting((current) => (next.screen === "meeting" && current?.id === next.id ? current : null));
       setError("");
-      setNotice(null);
+      setNotice(deletedTitle === undefined ? null : `“${deletedTitle}” was deleted.`);
       document.documentElement.scrollTop = 0;
     }
     function onBeforeUnload(event: BeforeUnloadEvent) {
-      if (dirty.current) event.preventDefault();
+      if (dirty.current.size > 0) event.preventDefault();
     }
     window.addEventListener("hashchange", onHashChange);
     window.addEventListener("beforeunload", onBeforeUnload);
@@ -98,6 +106,34 @@ export function App() {
     const name = route.screen === "new" ? "New meeting" : meeting?.title;
     document.title = name ? `${name} · Meeting Notes` : "Meeting Notes";
   }, [route, meeting]);
+
+  function renamed(id: string, title: string) {
+    // The answer may arrive after the user opened another meeting.
+    setMeeting((current) => (current?.id === id ? { ...current, title } : current));
+  }
+
+  function deleted(id: string, title: string) {
+    deletedTitles.current.set(id, title);
+    const isDeleted = (route: Route) => route.screen === "meeting" && route.id === id;
+    // Both the screen on view and the address: a change of address not yet handled may be leaving
+    // a form with unsaved changes, and the hashchange handler still has to ask about it.
+    if (!isDeleted(readRoute(hash.current)) || !isDeleted(readRoute())) {
+      // The user already left the meeting, so what they have open stays as it is.
+      // If they are on their way back to it, the hashchange handler opens the list instead.
+      setNotice(`“${title}” was deleted.`);
+      void refreshList();
+      return;
+    }
+    // Replaced, not added, so "back" does not return to the deleted meeting.
+    history.replaceState(null, "", "#/");
+    hash.current = location.hash;
+    navigated.current = true;
+    setRoute({ screen: "list" });
+    setMeeting(null);
+    setCovered(false);
+    setError("");
+    setNotice(`“${title}” was deleted.`);
+  }
 
   async function analyze(title: string, transcript: string) {
     let created: Meeting;
@@ -150,6 +186,8 @@ export function App() {
           dirty={dirty}
           confirmLeave={confirmLeave}
           onCover={setCovered}
+          onRenamed={renamed}
+          onDeleted={deleted}
         />
       )}
     </>
