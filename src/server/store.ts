@@ -66,12 +66,24 @@ export class MeetingStore {
    * this server's requests and the lock covers other servers using the same folder.
    */
   update(id: string, change: (meeting: Meeting) => void): Promise<Meeting> {
-    const locked = async () => {
+    return this.inTurn(id, async () => {
       const meeting = await this.get(id);
       change(meeting);
       await this.save(meeting);
       return meeting;
-    };
+    });
+  }
+
+  /** Deletes the file for good. A damaged file is refused and left as it is. */
+  remove(id: string): Promise<void> {
+    return this.inTurn(id, async () => {
+      await this.get(id);
+      await rm(this.file(id));
+    });
+  }
+
+  /** Runs `locked` after the changes already queued for this meeting, holding the lock. */
+  private inTurn<T>(id: string, locked: () => Promise<T>): Promise<T> {
     const run = async () => {
       await this.get(id); // refuses invalid and unknown ids before they reach the lock
       return withLock(this.dir, id, locked);

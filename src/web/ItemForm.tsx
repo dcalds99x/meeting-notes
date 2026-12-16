@@ -1,8 +1,9 @@
-import { useEffect, useId, useState, type FormEvent, type RefObject } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { TYPE_LABELS } from "../shared/ticket";
 import { ITEM_TYPES, type Item, type ItemType } from "../shared/types";
 import { errorMessage } from "./api";
 import { EvidenceSource } from "./EvidenceSource";
+import { useUnsaved, type Unsaved } from "./unsaved";
 import { useRestoreFocus } from "./useRestoreFocus";
 
 export type ItemFields = { title: string; description: string; owner: string; deadline: string };
@@ -12,7 +13,7 @@ type Props = {
   item?: Item;
   submitLabel: string;
   /** Kept true while the form has changes that were not saved. */
-  dirty: RefObject<boolean>;
+  dirty: Unsaved;
   /** `changes` has only the fields that differ from when the form opened. */
   onSubmit: (type: ItemType, fields: ItemFields, changes: Partial<ItemFields>) => Promise<void>;
   onCancel: () => void;
@@ -36,12 +37,7 @@ export function ItemForm({ item, submitLabel, dirty, onSubmit, onCancel }: Props
   const changed = names.filter((name) => fields[name].trim() !== initial[name].trim());
   const hasChanges = changed.length > 0;
 
-  useEffect(() => {
-    dirty.current = hasChanges;
-    return () => {
-      dirty.current = false;
-    };
-  }, [dirty, hasChanges]);
+  useUnsaved(dirty, hasChanges);
 
   const bind = (name: keyof ItemFields) => ({
     value: fields[name],

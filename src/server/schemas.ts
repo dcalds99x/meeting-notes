@@ -64,6 +64,7 @@ export const createItemBody = object(
   { type, title: string, description: string, owner: nullableString, deadline: nullableString },
   ["type", "title"],
 );
+export const patchMeetingBody = object({ title: string });
 export const patchItemBody = {
   ...object({ status, title: string, description: string, owner: nullableString, deadline: nullableString }, []),
   minProperties: 1,

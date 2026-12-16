@@ -14,7 +14,7 @@ import {
 } from "../shared/types";
 import { analyzeTranscript } from "./codex";
 import { AppError } from "./errors";
-import { createItemBody, createMeetingBody, patchItemBody, type AiItem } from "./schemas";
+import { createItemBody, createMeetingBody, patchItemBody, patchMeetingBody, type AiItem } from "./schemas";
 import { MeetingStore } from "./store";
 
 export type AppOptions = { dataDir: string; webDir?: string; codexTimeoutMs?: number };
@@ -75,6 +75,21 @@ export function buildApp({ dataDir, webDir, codexTimeoutMs = CODEX_TIMEOUT_MS }:
       return reply.status(201).send(meeting);
     },
   );
+
+  app.patch<{ Params: { id: string }; Body: { title: string } }>(
+    "/api/meetings/:id",
+    { schema: { body: patchMeetingBody } },
+    (request) => {
+      const title = request.body.title.trim();
+      if (title === "") throw new AppError("meeting_title_empty");
+      return store.update(request.params.id, (meeting) => void (meeting.title = title));
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>("/api/meetings/:id", async (request, reply) => {
+    await store.remove(request.params.id);
+    return reply.status(204).send();
+  });
 
   app.post<{ Params: { id: string }; Body: NewItem }>(
     "/api/meetings/:id/items",

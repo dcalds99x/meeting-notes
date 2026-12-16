@@ -3,6 +3,7 @@ import { findRange, toSearchable } from "../shared/evidence";
 import type { Evidence, Item, ItemPatch, ItemStatus } from "../shared/types";
 import { errorMessage } from "./api";
 import { EvidenceSource } from "./EvidenceSource";
+import type { Unsaved } from "./unsaved";
 import { ItemForm } from "./ItemForm";
 import { STATUS_LABELS } from "./ItemRow";
 import { useRestoreFocus } from "./useRestoreFocus";
@@ -11,7 +12,7 @@ type Props = {
   item: Item;
   /** Receives focus when the item opens and when a pressed button leaves the screen. */
   heading: RefObject<HTMLHeadingElement | null>;
-  dirty: RefObject<boolean>;
+  dirty: Unsaved;
   /** Tells whether the edit form is open. */
   onEditing: (editing: boolean) => void;
   onEdit: (changes: ItemPatch) => Promise<void>;

@@ -2,6 +2,7 @@ const ERRORS = {
   transcript_empty: [400, "Paste the transcript before analyzing."],
   transcript_too_long: [413, "The transcript is longer than 200,000 characters. Split the text and analyze each part."],
   title_empty: [400, "The item title cannot be empty."],
+  meeting_title_empty: [400, "The meeting title cannot be empty."],
   task_only_field: [400, "Only tasks have an owner and a deadline."],
   invalid_request: [400, "The request has invalid fields."],
   forbidden_origin: [403, "Access is only allowed from this computer."],

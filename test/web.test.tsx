@@ -626,3 +626,226 @@ describe("TW-03 transcript", () => {
     });
   });
 });
+
+describe("TW-04 rename", () => {
+  it("renames with Enter, Save and Esc, and refuses an empty title", async () => {
+    await openSample();
+    await press("Rename");
+    const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Meeting title" });
+    expect(document.activeElement).toBe(field());
+    await user.clear(field());
+    await user.type(field(), "Kickoff{Enter}");
+    await focusOn("Kickoff");
+    expect(document.title).toBe("Kickoff · Meeting Notes");
+
+    await press("Rename");
+    await user.clear(field());
+    await press("Save");
+    expect(screen.getByRole("alert").textContent).toBe("The meeting title cannot be empty.");
+    await user.type(field(), "Ignored{Escape}");
+    await focusOn("Kickoff");
+
+    await press("Rename");
+    await user.type(field(), " review");
+    await press("Save");
+    await focusOn("Kickoff review");
+    await user.click(await link("Meetings"));
+    expect(await link(/Kickoff review/)).toBeTruthy();
+  });
+
+  it("asks before leaving with an unsaved title, also with an unsaved item edit", async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    await openSample();
+    await press("Rename");
+    await user.click(await link("Meetings")); // nothing changed yet
+    await heading("Meetings");
+    expect(confirm).not.toHaveBeenCalled();
+
+    await user.click(await link(/Meeting on/));
+    await heading(/Meeting on/);
+    await press("Rename");
+    await user.type(screen.getByRole("textbox", { name: "Meeting title" }), "!");
+    await press("Edit");
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "?");
+    await user.click(card("Edit: Use Postgres").getByRole("button", { name: "Cancel" })); // the title is still unsaved
+    await user.click(await link("Meetings"));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("textbox", { name: "Meeting title" })).toBeTruthy();
+  });
+
+  it("cancels with Esc from the Save and Cancel buttons", async () => {
+    await openSample();
+    for (const tabs of [1, 2]) {
+      await press("Rename");
+      await user.type(screen.getByRole("textbox", { name: "Meeting title" }), "!");
+      for (let i = 0; i < tabs; i++) await user.tab();
+      expect(document.activeElement).toBe(button(tabs === 1 ? "Save" : "Cancel"));
+      await user.keyboard("{Escape}");
+      await focusOn(/Meeting on/);
+      expect(screen.queryByRole("textbox", { name: "Meeting title" })).toBeNull();
+    }
+  });
+
+  it("leaves another meeting's title alone when a rename is answered after the user opened it", async () => {
+    vi.stubGlobal("confirm", () => true);
+    const created = await app.inject({ method: "POST", url: "/api/meetings", payload: { title: "Alpha", transcript: "[[fake:empty]]" } });
+    const alpha = created.json<Meeting>();
+    await app.inject({ method: "POST", url: "/api/meetings", payload: { title: "Beta", transcript: "[[fake:empty]]" } });
+    render(<App />);
+    await user.click(await link(/Alpha/));
+    await heading("Alpha");
+    await press("Rename");
+    await user.type(screen.getByRole("textbox", { name: "Meeting title" }), " renamed");
+    const answer = holdRequests("PATCH");
+    await press("Save");
+    await user.click(await link("Meetings"));
+    await user.click(await link(/Beta/));
+    const betaHash = location.hash;
+    await heading("Beta");
+
+    answer(true);
+    await waitFor(async () => expect((await app.inject(`/api/meetings/${alpha.id}`)).json().title).toBe("Alpha renamed"));
+    await new Promise((resolve) => setTimeout(resolve, 50)); // lets the app handle the answer
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Beta");
+    expect(document.title).toBe("Beta · Meeting Notes");
+    expect(location.hash).toBe(betaHash);
+  });
+});
+
+describe("TW-05 delete", () => {
+  it("deletes after confirming, and back does not return to it", async () => {
+    await app.inject({ method: "POST", url: "/api/meetings", payload: { title: "Older", transcript: "[[fake:empty]]" } });
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    render(<App />);
+    await user.click(await link(/Older/));
+    await heading("Older");
+    await press("Delete");
+    expect(confirm.mock.calls[0]).toEqual([
+      "Delete “Older”?\n\nThe file is deleted for good. What was already sent to OpenAI is not.",
+    ]);
+    expect(screen.getByRole("heading", { name: "Older" })).toBeTruthy();
+
+    confirm.mockReturnValue(true);
+    await press("Delete");
+    await screen.findByText("“Older” was deleted.");
+    await focusOn("Meetings");
+    expect(screen.getByText("No saved meetings.")).toBeTruthy();
+    expect((await app.inject("/api/meetings")).json().meetings).toEqual([]);
+    expect(location.hash).toBe("#/");
+  });
+
+  it("keeps the meeting open with the error when deleting fails", async () => {
+    vi.stubGlobal("confirm", () => true);
+    await openSample();
+    failRequests("DELETE");
+    await press("Delete");
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The meeting was not deleted. Could not reach the local server. Check that the app is running.",
+    );
+    expect(button("Delete").disabled).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(button("Delete")));
+    await heading(/Meeting on/);
+  });
+
+  it("does not return to a meeting deleted after it was visited more than once", async () => {
+    await app.inject({ method: "POST", url: "/api/meetings", payload: { title: "Older", transcript: "[[fake:empty]]" } });
+    vi.stubGlobal("confirm", () => true);
+    render(<App />);
+    await user.click(await link(/Older/));
+    await heading("Older");
+    await user.click(await link("Meetings"));
+    await user.click(await link(/Older/));
+    await heading("Older");
+    await press("Delete");
+    await screen.findByText("“Older” was deleted.");
+
+    const popped = new Promise((resolve) => addEventListener("popstate", resolve, { once: true }));
+    history.back(); // the list entry, which the deletion replaced
+    await popped;
+    const arrived = new Promise((resolve) => addEventListener("hashchange", resolve, { once: true }));
+    history.back(); // the first visit to the deleted meeting
+    await arrived;
+    expect(location.hash).toBe("#/");
+    await focusOn("Meetings");
+    expect(screen.getByText("“Older” was deleted.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the meeting the user opened when a deletion is answered later", async () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    await app.inject({ method: "POST", url: "/api/meetings", payload: { title: "Alpha", transcript: "[[fake:empty]]" } });
+    await app.inject({ method: "POST", url: "/api/meetings", payload: { title: "Beta", transcript: "[[fake:empty]]" } });
+    render(<App />);
+    await user.click(await link(/Alpha/));
+    await heading("Alpha");
+    const answer = holdRequests("DELETE");
+    await press("Delete");
+    await user.click(await link("Meetings"));
+    await user.click(await link(/Beta/));
+    const betaHash = location.hash;
+    await heading("Beta");
+    await press("Rename");
+    await user.type(screen.getByRole("textbox", { name: "Meeting title" }), "!");
+
+    answer(true);
+    await screen.findByText("“Alpha” was deleted.");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Meeting title" }).value).toBe("Beta!");
+    expect(location.hash).toBe(betaHash);
+    expect(confirm).toHaveBeenCalledTimes(1); // only the deletion asked
+
+    await user.click(await link("Meetings"));
+    await heading("Meetings");
+    expect(confirm).toHaveBeenCalledTimes(2); // the unsaved title still asks
+    expect(screen.queryByRole("link", { name: /Alpha/ })).toBeNull();
+  });
+
+  it("still asks about unsaved changes when a deletion is answered during a pending address change", async () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    await app.inject({ method: "POST", url: "/api/meetings", payload: { title: "Alpha", transcript: "[[fake:empty]]" } });
+    await app.inject({ method: "POST", url: "/api/meetings", payload: { title: "Beta", transcript: "[[fake:empty]]" } });
+    // Registered before the app, so it can hold a hashchange back until the deletion is answered.
+    let holding = false;
+    const held: Event[] = [];
+    const hold = (event: Event) => {
+      if (!holding) return;
+      event.stopImmediatePropagation();
+      held.push(event);
+    };
+    addEventListener("hashchange", hold);
+    try {
+      render(<App />);
+      await user.click(await link(/Alpha/));
+      await heading("Alpha");
+      const alphaHash = location.hash;
+      const answer = holdRequests("DELETE");
+      await press("Delete");
+      await user.click(await link("Meetings"));
+      await user.click(await link(/Beta/));
+      const betaHash = location.hash;
+      await heading("Beta");
+      await press("Rename");
+      await user.type(screen.getByRole("textbox", { name: "Meeting title" }), "!");
+
+      holding = true;
+      location.hash = alphaHash; // back to the meeting being deleted, not yet handled
+      await waitFor(() => expect(held).toHaveLength(1));
+      answer(true);
+      await screen.findByText("“Alpha” was deleted.");
+      expect(location.hash).toBe(alphaHash);
+      expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Meeting title" }).value).toBe("Beta!");
+
+      holding = false;
+      confirm.mockReturnValue(false);
+      dispatchEvent(new HashChangeEvent("hashchange"));
+      expect(confirm).toHaveBeenLastCalledWith("Discard your unsaved changes?");
+      expect(location.hash).toBe(betaHash);
+      expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Meeting title" }).value).toBe("Beta!");
+    } finally {
+      removeEventListener("hashchange", hold);
+    }
+  });
+});

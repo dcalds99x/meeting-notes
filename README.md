@@ -49,7 +49,7 @@ It is a small web app that runs on your computer. It uses the Codex CLI you are 
 </tr>
 </table>
 
-Also: see any confirmed excerpt highlighted in the full transcript, edit what the AI wrote, and add the items it missed.
+Also: see any confirmed excerpt highlighted in the full transcript, edit what the AI wrote, add the items it missed, and rename or delete a meeting.
 
 ### What "Unconfirmed" means
 
@@ -113,7 +113,7 @@ flowchart LR
 | Damaged files are never touched | A file that fails validation is listed as unreadable and left as it is. The other meetings keep working. |
 | Plain CSS, no component library | The interface is three screens. The only runtime dependency in the browser is React. |
 
-The requirements and test plans are in [`tasks/`](tasks): [the app](tasks/prd-meeting-notes/spec.md) and [the interface](tasks/prd-redesign-ui/spec.md).
+The requirements and test plans are in [`tasks/`](tasks): [the app](tasks/prd-meeting-notes/spec.md), [the interface](tasks/prd-redesign-ui/spec.md) and [renaming and deleting](tasks/prd-manage-meetings/spec.md).
 
 ## Quick start
 
@@ -152,26 +152,7 @@ Each meeting is one file, **not encrypted**, with the full transcript and the it
 %LOCALAPPDATA%\meeting-notes\<id>.json
 ```
 
-The app has no delete button. To delete a meeting, remove its file:
-
-1. Find it. This lists the file, title and date of each meeting:
-
-   ```powershell
-   Get-ChildItem "$env:LOCALAPPDATA\meeting-notes\*.json" | ForEach-Object {
-     $m = Get-Content $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
-     [pscustomobject]@{ File = $_.Name; Title = $m.title; Date = $m.createdAt }
-   }
-   ```
-
-2. Delete it, replacing `<id>`. This skips the Recycle Bin:
-
-   ```powershell
-   Remove-Item "$env:LOCALAPPDATA\meeting-notes\<id>.json"
-   ```
-
-3. Reload the page.
-
-This deletes the local copy, not what was already sent to OpenAI.
+To delete a meeting, open it and choose **Delete**. The file is removed for good, without going to the Recycle Bin. This deletes the local copy, not what was already sent to OpenAI.
 
 ## Development
 
@@ -181,6 +162,7 @@ This deletes the local copy, not what was already sent to OpenAI.
 | `npm test` | All tests, always with the fake Codex |
 | `npm run typecheck` | Strict TypeScript check |
 | `npm run build` | Builds the interface into `dist/web` |
+| `npm run screenshots` | Builds, then redraws `docs/images` with made-up meetings, the fake Codex and headless Edge or Chrome |
 
 CI runs the type check, the tests and the build on Windows for every pull request.
 
@@ -207,6 +189,7 @@ src/
   shared/    Types, excerpt check and ticket format, used by both sides
   web/       React interface
 test/        Tests, the fake Codex and a sample transcript
+scripts/     Screenshot generator
 docs/images/ Screenshots
 tasks/       Specs and reports
 ```
